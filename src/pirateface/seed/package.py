@@ -21,26 +21,31 @@ def _is_junction(p):
 
 
 def _allowed_link(target, src):
-    """True when a link inside src may be read through: its target stays inside src, or is a Hugging Face
-    hub cache blob (<cache>/models--<author>--<name>/blobs/<hash>) of the repo src sits under
-    (<cache>/models--<author>--<name>/snapshots/<revision>). Anything else is refused."""
+    """True when a link inside src may be read through: its target stays inside src, or is a blob of the
+    Hugging Face hub repo src is a snapshot of. huggingface_hub >= 2.7 keeps blobs either in the classic
+    per-repo <cache>/models--<repo>/blobs/<hash> or in the cache-wide shared store
+    <cache>/blobs/<hash-prefix>/<hash>. Anything else is refused."""
     if target.is_relative_to(src):
         return True
     if not target.exists() and not target.is_symlink():
         return False
-    parent = target.parent
-    if parent.name != "blobs":
-        return False
-    model_dir = parent.parent
-    if not model_dir.name.startswith(HF_HUB):
-        return False
-    if not (model_dir / "snapshots").is_dir():
+
+    model_dir = None
+    for d in src.parents:
+        if d.name.startswith(HF_HUB) and (d / "snapshots").is_dir():
+            model_dir = d
+            break
+    if model_dir is None:
         return False
     try:
         src.relative_to(model_dir / "snapshots")
     except ValueError:
         return False
-    return True
+
+    parent = target.parent
+    blobs = model_dir / "blobs"  # classic, one blobs folder per repo
+    shared = model_dir.parent / "blobs"  # huggingface_hub >= 2.7, shared by every repo in the cache
+    return parent in (blobs, shared) or parent.parent == shared
 
 
 def seeds_folder(repo, v1):
