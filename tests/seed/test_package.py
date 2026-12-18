@@ -31,13 +31,31 @@ class AllowedLinkTests(unittest.TestCase):
         blob = self.blob(self.model / "blobs" / ("a" * 64))
         self.assertTrue(_allowed_link(blob, self.snapshot))
 
+    def test_classic_per_repo_sha1_blob(self):
+        # Hugging Face names small git blobs by their 40-hex sha1, LFS files by 64-hex sha256.
+        blob = self.blob(self.model / "blobs" / ("a" * 40))
+        self.assertTrue(_allowed_link(blob, self.snapshot))
+
     def test_shared_store_blob(self):
         blob = self.blob(self.cache / "blobs" / "44" / ("4" * 64))
         self.assertTrue(_allowed_link(blob, self.snapshot))
 
     def test_shared_store_blob_without_prefix_folder(self):
         blob = self.blob(self.cache / "blobs" / ("4" * 64))
-        self.assertTrue(_allowed_link(blob, self.snapshot))
+        self.assertFalse(_allowed_link(blob, self.snapshot))
+
+    def test_shared_store_prefix_directory(self):
+        # A symlink to the prefix folder would let stage() walk into blobs of other repos and sidecar files.
+        prefix = self.cache / "blobs" / "44"
+        self.blob(prefix / ("4" * 64))
+        self.blob(prefix / ".refs")
+        self.assertFalse(_allowed_link(prefix.resolve(), self.snapshot))
+
+    def test_classic_blobs_directory(self):
+        self.assertFalse(_allowed_link((self.model / "blobs").resolve(), self.snapshot))
+
+    def test_blob_with_a_non_hash_name(self):
+        self.assertFalse(_allowed_link(self.blob(self.cache / "blobs" / "44" / "weights.gguf"), self.snapshot))
 
     def test_blob_of_another_repo(self):
         other = self.cache / "models--Acme--OtherModel"
